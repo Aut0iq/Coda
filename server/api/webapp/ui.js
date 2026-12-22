@@ -45,65 +45,52 @@ const UI = (() => {
     const meta = [al.year, albumType(al.type), al.tracks ? tracks(al.tracks) : '']
       .filter(Boolean).join(' · ');
     let flag = '';
-    if (prog && prog.total && prog.done < prog.total) {
+    if (prog && prog.total && prog.done < (prog.raw || prog.total)) {
       flag = `<span class="flag part">${prog.done} из ${prog.raw || prog.total}</span>`;
     } else if (owned) {
       flag = '<span class="flag done">скачан</span>';
     }
-    return `<button class="album" type="button" data-album="${esc(al.id)}">
+    return `<div class="release"><button class="album" type="button" data-album="${esc(al.id)}">
       <div class="cover${owned ? ' is-owned' : ''}">
         ${flag}${al.live ? '<span class="flag live">live</span>' : ''}
         <img src="${img(al.cover)}" alt="" loading="lazy">
       </div>
-      <b>${esc(al.title)}</b><small>${esc(meta)}</small></button>`;
+      <b>${esc(al.title)}</b><small>${esc(meta)}</small></button>
+      <label class="mark"><input type="checkbox" data-mark="${esc(al.id)}"
+        aria-label="Выбрать ${esc(al.title)}"><span></span></label></div>`;
   }
 
   /* --------------------------- карточка релиза ------------------------ */
-  const STATE_ICON = { keep: '⬇', dupe: '✓', live: '🎤' };
-
-  function planTracks(plan) {
-    if (!plan || !plan.tracks.length) return '';
-    return `<ul class="tracklist">${plan.tracks.map((t) => {
-      const why = t.state === 'dupe' ? (t.where ? `есть в «${esc(t.where)}»` : 'уже есть')
-                : t.state === 'live' ? 'live-версия, пропущу' : '';
-      const title = why
-        ? `<span class="skip">${esc(t.title)}<span class="why">${why}</span></span>`
-        : `<span>${esc(t.title)}</span>`;
-      return `<li class="${t.state}"><span class="n">${t.nn || ''}</span>
-        <span class="st">${STATE_ICON[t.state] || ''}</span>${title}</li>`;
-    }).join('')}</ul>`;
-  }
-
   function albumSheet(d) {
     const plan = d.plan;
+    const rows = plan?.tracks || (d.tracks || []).map((title, i) => ({ title, nn: i + 1, state: 'keep' }));
+    const multi = d.discs?.some((n) => n > 1);
     const meta = [d.artist, d.year, tracks(d.total)].filter(Boolean).join(' · ');
-    let chips = '', cta = `Скачать ${tracks(d.total)}`, note = '';
-    if (plan && !plan.unknown) {
-      chips = `<div class="chips">
-        ${plan.keep ? `<span class="chip warn">Скачаю ${plan.keep}</span>` : ''}
-        ${plan.dupes ? `<span class="chip good">Уже есть ${plan.dupes}</span>` : ''}
-        ${plan.lives ? `<span class="chip bad">Live ${plan.lives}</span>` : ''}
-        ${plan.not_found.length ? `<span class="chip">Нет на Deezer ${plan.not_found.length}</span>` : ''}
-      </div>`;
-      cta = plan.keep ? `Скачать ${tracks(plan.keep)}` : 'Всё уже есть';
-      if (plan.live_album) note = '<p class="caption">Это live-альбом — скачаю целиком, раз выбран явно.</p>';
-    } else if (plan && plan.unknown) {
-      note = '<p class="caption">Navidrome не ответил, что уже есть — качаю всё подряд.</p>';
-    }
-    const disabled = plan && !plan.unknown && !plan.keep ? ' disabled' : '';
+    const count = rows.filter((t) => t.state === 'keep').length;
     return `<div class="sheet-head">
-        <img src="${img(d.cover_big || d.cover)}" alt="">
-        <div><h2>${esc(d.title)}</h2><p>${esc(meta)}</p></div>
+      <img src="${img(d.cover_big || d.cover)}" alt="">
+      <div><h2>${esc(d.title)}</h2><p>${esc(meta)}</p></div>
+    </div>
+    ${plan?.unknown ? '<p class="caption">Не удалось проверить библиотеку. Проверь выбор вручную.</p>' : ''}
+    ${plan?.not_found?.length ? `<details class="caption"><summary>Нет на Deezer · ${plan.not_found.length}</summary>${plan.not_found.map(esc).join('<br>')}</details>` : ''}
+    <div class="pick-actions">
+      <button class="btn" id="pick-all">Все</button>
+      <button class="btn" id="pick-new">По фильтрам · ${count}</button>
+      <button class="btn" id="pick-none">Снять</button>
+    </div>
+    <ul class="tracklist picks">${rows.map((t, i) => {
+      const why = t.state === 'dupe' ? (t.where ? `есть в «${esc(t.where)}»` : 'уже есть или повтор')
+                : t.state === 'live' ? 'live-версия' : '';
+      return `<li><label><input type="checkbox" data-pick="${i}" ${t.state === 'keep' ? 'checked' : ''}>
+        <span class="n">${multi ? esc(d.discs[i]) + '.' : ''}${esc(t.nn || i+1)}</span>
+        <span>${esc(t.title || d.title)}${why ? `<span class="why">${why}</span>` : ''}</span></label></li>`;
+    }).join('')}</ul>
+    <div class="pick-footer">
+      <button id="dl" class="cta" ${count ? '' : 'disabled'}>Скачать ${tracks(count)}</button>
+      <div class="pick-actions">
+        ${d.id ? '<button id="pick-save" class="btn">В общий выбор</button>' : ''}
       </div>
-      ${chips}
-      <button class="cta" id="dl" type="button"${disabled}>${esc(cta)}</button>
-      <div class="subactions">
-        <button class="btn" id="dl-again" type="button">⟳ Всё заново</button>
-      </div>
-      ${note}
-      ${plan ? planTracks(plan) : `<ul class="tracklist">${(d.tracks || []).map((t, i) =>
-        `<li class="keep"><span class="n">${i + 1}</span><span class="st">⬇</span><span>${esc(t)}</span></li>`
-      ).join('')}</ul>`}`;
+    </div>`;
   }
 
   /* ------------------------------ очередь ----------------------------- */
@@ -256,7 +243,7 @@ const UI = (() => {
       ${(j.skipped_live || []).length ? `<h2 class="section-title">Live-версии</h2>
         ${skipList(j.skipped_live, 'live', '🎤', '')}` : ''}
       ${j.album_id ? `<button class="cta" id="job-retry" type="button"
-        data-album="${esc(j.album_id)}">⟳ Повторить недостающее</button>` : ''}`;
+        data-album="${esc(j.album_id)}">${j.selection && j.status === 'done' ? 'Повторить выбор' : '⟳ Повторить недостающее'}</button>` : ''}`;
   }
 
   /* --------------------------- запреты и сеть ------------------------- */

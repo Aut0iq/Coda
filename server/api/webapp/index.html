@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" media="print" onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 
@@ -28,8 +28,16 @@
     <button id="back-artists" class="linkish" type="button">Все исполнители</button>
     <h2 id="artist-name"></h2>
     <p id="artist-sub"></p>
+    <div class="pick-actions">
+      <button id="mark-all" class="btn">Выбрать все</button>
+      <button id="mark-new" class="btn">Добавить новые</button>
+    </div>
   </header>
 
+  <div id="batch" hidden>
+    <button class="btn" id="batch-clear">Снять все</button>
+    <button class="cta" id="batch-send"></button>
+  </div>
   <div id="albums" class="grid"></div>
 
   <p id="search-empty" class="empty"></p>
@@ -81,7 +89,7 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="ui.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="ui.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

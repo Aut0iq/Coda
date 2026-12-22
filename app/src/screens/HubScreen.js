@@ -4,6 +4,9 @@ import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } 
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { C } from '../theme';
+import { hubInfo, needsUpdate, scheduleUpdate } from '../api';
+import { bundleVersion } from '../deploy';
+import { saveServer } from '../storage';
 import { Btn, Card, Muted } from '../components/ui';
 
 const originOf = (u) => (/^(https?:\/\/[^/]+)/.exec(u) || [])[1] || '';
@@ -14,6 +17,40 @@ export default function HubScreen({ server, secrets, onExit, onUpdate, onRemove,
   const [menu, setMenu] = useState(false);
   const [failed, setFailed] = useState(null);       // {kind:'net'|'auth', text}
   const [nonce, setNonce] = useState(0);
+  const [updateNote, setUpdateNote] = useState('');
+  useEffect(() => {
+    let closed = false, timer, scheduled = false;
+    async function check() {
+      try {
+        const info = await hubInfo(server.api, secrets.token);
+        if (closed || info.name !== 'music-hub') return;
+        if (info.version !== server.version) await saveServer({ ...server, version: info.version });
+        if (closed) return;
+        if (!needsUpdate(info.version, bundleVersion)) {
+          if (scheduled) {
+            setUpdateNote('');
+            setFailed(null);
+            setNonce((n) => n + 1);
+          }
+          return;
+        }
+        if (!info.auto_update) {
+          setUpdateNote('Для автообновлений один раз обнови сервер через меню по SSH.');
+          return;
+        }
+        if (!scheduled) {
+          await scheduleUpdate(server.api, secrets.token, bundleVersion);
+          scheduled = true;
+          if (!closed) setUpdateNote(`Сервер обновится до ${bundleVersion}, когда очередь освободится.`);
+        }
+      } catch {
+        // Во время перезапуска API недоступен. Повторяем проверку без блокировки WebView.
+      }
+      if (!closed) timer = setTimeout(check, 30000);
+    }
+    check();
+    return () => { closed = true; clearTimeout(timer); };
+  }, [server, secrets.token]);
   const origin = originOf(server.api);
   const uri = `${server.api}/app/`;
   // Navidrome в режиме «два сервера» стоит отдельно: показываем его адрес, а не адрес сервера скачивания
@@ -73,7 +110,9 @@ export default function HubScreen({ server, secrets, onExit, onUpdate, onRemove,
         <Pressable onPress={() => setMenu(true)} hitSlop={10}><Text style={s.barBtn}>Меню</Text></Pressable>
       </View>
 
+      {updateNote ? <Text style={{ color: C.gold, paddingHorizontal: 14, paddingVertical: 6, fontSize: 13 }}>{updateNote}</Text> : null}
       <WebView
+        cacheEnabled={false}
         key={nonce}
         ref={web}
         source={{ uri }}

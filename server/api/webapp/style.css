@@ -309,3 +309,27 @@ h2{font-size:17px;font-weight:600;letter-spacing:-.01em;margin:0}
 #view-more textarea:focus{outline:none;border-color:var(--gold)}
 #view-more .section-title .chip{margin-left:6px;padding:3px 9px;text-transform:none;letter-spacing:0}
 .confirm-text{margin:6px 0 16px;font-size:14.5px;line-height:1.5}
+
+
+/* Выбор релизов и треков */
+.release{position:relative;min-width:0}
+.release.marked .cover{outline:2px solid var(--gold);outline-offset:1px}
+.release .flag.live{top:auto;bottom:6px}
+.mark{position:absolute;top:0;right:0;display:flex;gap:4px;align-items:center;padding:11px;
+  color:#fff;font-weight:700;background:rgba(0,0,0,.68);border-radius:0 7px;cursor:pointer}
+.mark input,.picks input{width:21px;height:21px;accent-color:var(--gold);margin:0}
+.mark span:empty{display:none}
+.pick-actions,#batch{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.pick-actions .btn{flex:auto;justify-content:center;min-height:40px;padding:8px}
+#batch{position:fixed;bottom:var(--tabs-h);left:0;right:0;z-index:15;align-items:center;
+  padding:10px 14px;background:var(--ink-2);border-top:1px solid var(--line)}
+#batch .cta{margin:0;flex:1}
+#batch:not([hidden])~.grid{padding-bottom:80px}
+.tracklist.picks li{display:block;padding:0}
+.picks label{display:grid;grid-template-columns:22px 34px minmax(0,1fr);align-items:center;
+  gap:9px;padding:10px 0;min-height:46px;cursor:pointer}
+.picks input:not(:checked)~span{color:var(--muted)}
+.pick-footer{position:sticky;bottom:-1px;background:var(--ink-2);padding:10px 0;
+  border-top:1px solid var(--line)}
+.pick-footer .cta{margin:0}
+.pick-footer .pick-actions:empty{display:none}

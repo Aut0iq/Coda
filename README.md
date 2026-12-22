@@ -45,13 +45,14 @@ The interface of the app is currently available in Russian only.
 - **Installation from the phone.** No terminal is needed: the app checks the server, installs Docker, starts the containers and issues an HTTPS certificate.
 - **One server or two.** Navidrome can be installed next to the downloader, or it can live on a separate server: the download server then logs in to it over SSH on its own and places the files in the folder you specify.
 - **Your own music folder** in both layouts. The choice is kept across updates.
+- **Automatic updates.** When you open a server, Coda requests the API version packaged with the app. A systemd timer checks once a minute and pulls the matching published image from GHCR when the queue is idle. If the new API fails its health or version check, the previous image is restored. Servers installed before 0.1.3 need one SSH update through the menu. Custom images and hosts without systemd use manual updates.
 - **Updates and removal.** Running the installation again updates the server and keeps the token, passwords and data. The uninstaller never touches a music folder outside the installation directory.
 
 #### Downloading
 
 - **Search through Deezer**, audio through [yt-dlp]: YouTube first, then SoundCloud, account cookies for age-restricted tracks and your own proxies as fallbacks.
 - **Accurate matching** by duration, title and channel, with tags and cover art written to every file.
-- **Duplicates and live versions are skipped**: each track is checked against your Navidrome library first.
+- **Choose tracks and releases.** Tap a cover to edit the track list. The initial selection follows the duplicate and live filters. You can explicitly include skipped tracks. Save the selection with **В общий выбор** or tick covers for whole releases. The combined selection stays available across artists until you close the page. Keep the screen open while the app adds releases to the queue.
 - **Playlists per artist** are created in Navidrome automatically.
 - **A persistent queue** that continues after a restart of the server.
 
@@ -183,13 +184,15 @@ You are free to use, modify and distribute the code, including in your own proje
 - **Установка с телефона.** Терминал не нужен: приложение проверяет сервер, устанавливает Docker, запускает контейнеры и выпускает сертификат HTTPS.
 - **Один сервер или два.** Navidrome можно установить рядом со скачиванием, а можно держать на отдельном сервере: тогда сервер скачивания сам подключается к нему по SSH и кладёт файлы в указанную вами папку.
 - **Своя папка для музыки** в обоих вариантах. Выбор сохраняется при обновлениях.
+- **Автообновление.** При открытии сервера Coda запрашивает версию API из приложения. Таймер systemd раз в минуту проверяет очередь. Когда она освободится, сервер установит опубликованный образ нужной версии из GHCR. Если API не запустится или версия не совпадёт, сервер вернёт предыдущий образ. Для установок до 0.1.3 один раз выберите в меню «Обновить сервер» и подключитесь по SSH. Для своих образов и систем без systemd доступно ручное обновление.
 - **Обновление и удаление.** Повторный запуск установки обновляет сервер и сохраняет токен, пароли и данные. Удаление не затрагивает папку с музыкой, если она находится вне каталога установки.
 
 #### Скачивание
 
 - **Поиск через Deezer**, звук через [yt-dlp]: сначала YouTube, затем SoundCloud; для роликов с возрастным ограничением используются cookies аккаунта, а ваши прокси служат запасным путём.
 - **Точный подбор** по длительности, названию и каналу; в каждый файл записываются теги и обложка.
-- **Дубли и концертные версии пропускаются**: каждый трек сначала сверяется с вашей фонотекой Navidrome.
+- **Выбор треков.** Нажмите на обложку и снимите отметки с ненужных треков. Начальный выбор учитывает настройки пропуска дублей и концертных версий. Любой пропущенный трек можно отметить вручную.
+- **Несколько релизов.** Сохраните треки кнопкой «В общий выбор» или отметьте целые релизы на обложках. Для целых релизов действуют фильтры сервера. Выбор сохраняется при смене исполнителя до закрытия страницы. Во время отправки оставьте экран открытым. Релизы, которые не удалось добавить в очередь, останутся отмеченными.
 - **Плейлисты по исполнителям** создаются в Navidrome автоматически.
 - **Очередь сохраняется** и продолжается после перезапуска сервера.
 

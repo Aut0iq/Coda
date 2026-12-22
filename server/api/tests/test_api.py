@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from unittest.mock import patch, AsyncMock
 
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -35,6 +36,58 @@ class ApiCase(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.close()
         self.tmp.cleanup()
+
+    async def test_pages_keep_same_title_editions_and_disc_numbers(self):
+        pages = [{"data": [{"title": "A", "id": 1}], "next": "next", "total": 3},
+                 {"data": [{"title": "A", "id": 2}, {"title": "A", "id": 1}], "total": 3},
+                 {"title": "A"}, {"data": [{"id": 11, "title": "t", "track_position": 1}], "total": 2},
+                 {"data": [{"id": 12, "title": "t", "track_position": 1, "disk_number": 2}], "total": 2}]
+        with patch.object(sources, "dz_get", side_effect=pages) as get:
+            albums = await sources.get_albums("page-test")
+            self.assertEqual([a["id"] for a in albums], ["1", "2"])
+            self.assertEqual(get.await_args_list[1].args[1]["index"], 1)
+            job = await sources.get_album_job("1")
+            self.assertEqual(self.hub.sheet(job)["track_keys"], ["11:1", "12:1"])
+            self.assertEqual(job["items"][1]["disc"], 2)
+
+    async def test_select_and_retry(self):
+        job = fake_job()
+        keys = self.hub.sheet(job)["track_keys"]
+        with patch.object(main, "get_album_job", new=AsyncMock(side_effect=lambda aid: fake_job())):
+            for bad in ([], [keys[0]] * 2, ["invalid"], None):
+                r = await self.client.post("/api/enqueue", headers=H, json={"album_id": "42", "selection": bad})
+                self.assertEqual(r.status, 400)
+            self.assertFalse(self.hub.store.pending)
+            r = await self.client.post("/api/enqueue", headers=H, json={"album_id": "42", "selection": keys[1:]})
+            self.assertEqual(r.status, 200)
+            store = self.hub.store
+            self.assertFalse(store.has_album("42"))
+            selected = store.start("job1")
+            self.assertEqual([i["nn"] for i in selected["items"]], [2, 3])
+            selected.update(done_keys=[keys[1]], done=1)
+            store.finish("partial")
+            self.assertNotIn("42", store.owned())
+            r = await self.client.post("/api/retry_failed", headers=H, json={})
+            self.assertEqual((await r.json())["queued"], 1)
+            self.assertEqual(store.pending[0]["selection"], keys[1:])
+            self.assertEqual(store.pending[0]["done_keys"], [keys[1]])
+
+    async def test_update_target(self):
+        with patch.dict(main.os.environ, CODA_UPDATES="1"):
+            for version in [main.VERSION, "0.0.1", "latest", "1.2.3;exit", [], None]:
+                r = await self.client.post("/api/update", headers=H, json={"version": version})
+                self.assertEqual(r.status, 400)
+            self.assertEqual((await self.client.post("/api/update", json={"version": "2.0.0"})).status, 401)
+            for version in ["2.0.0", "1.2.3"]:
+                r = await self.client.post("/api/update", headers=H, json={"version": version})
+                self.assertEqual((await r.json())["target"], "2.0.0")
+            self.assertEqual(self.hub.update_file.read_text(), "2.0.0")
+            self.hub.enqueue(fake_job())
+            info = await (await self.client.get("/api/info", headers=H)).json()
+            self.assertEqual(info["update_ready"], "")
+            self.hub.store.cancel("job1")
+            info = await (await self.client.get("/api/info", headers=H)).json()
+            self.assertEqual(info["update_ready"], "2.0.0")
 
     # ---- доступ ----
     async def test_auth(self):
@@ -318,6 +371,20 @@ class WorkerLifecycle(unittest.IsolatedAsyncioTestCase):
         downloader.fetch_sync = lambda it, root, cover: (True, "proxy2")
         rec = await self.run_one(fake_job())
         self.assertEqual(len(rec["via"]["proxy2"]), 3)
+
+    async def test_explicit_live_and_duplicate_selection(self):
+        from selection import select_tracks, track_keys
+        job = fake_job()
+        job["items"][2]["title"] = "Live at Wembley"
+        keys = track_keys(job["items"])
+        select_tracks(job, [keys[0], keys[2]])
+        calls = []
+        downloader.fetch_sync = lambda it, root, cover: calls.append(it["nn"]) or (True, "")
+        with patch.object(library, "filter_items", side_effect=AssertionError("manual selection")):
+            rec = await self.run_one(job)
+        self.assertEqual(sorted(calls), [1, 3])
+        self.assertEqual(rec["done"], 2)
+        self.assertNotIn("42", self.hub.store.owned())
 
     async def test_resume_skips_downloaded(self):
         calls = []

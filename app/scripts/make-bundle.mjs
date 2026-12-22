@@ -13,7 +13,7 @@ const files = {};
 const add = (rel, abs) => { files[rel] = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'); };
 
 // установщик и compose — в корень пакета
-for (const f of ['install.sh', 'uninstall.sh', 'preflight.sh', 'docker-compose.yml', 'docker-compose.remote.yml', 'Caddyfile', 'Caddyfile.remote', 'VERSION']) {
+for (const f of ['install.sh', 'auto-update.sh', 'uninstall.sh', 'preflight.sh', 'docker-compose.yml', 'docker-compose.remote.yml', 'Caddyfile', 'Caddyfile.remote', 'VERSION']) {
   add(f, path.join(server, 'deploy', f));
 }
 // исходники API — для сборки образа на месте, если готового образа не скачать

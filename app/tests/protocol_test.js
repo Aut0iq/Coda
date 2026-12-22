@@ -198,5 +198,10 @@ ok(portsInfo({ port80: 'busy:docker-proxy', port443: 'busy:docker-proxy', instal
 ok(portsInfo({ port8080: 'busy:docker-proxy', installed: 'yes' }).port8080Busy === false, 'порт 8080 занят нами же при обновлении — подсказки «занят» нет');
 ok(portsInfo({ port8080: 'busy:nginx', installed: 'no' }).port8080Busy === true, 'порт 8080 занят чужим — подсказка есть');
 
+const { needsUpdate } = await import('../src/api.js');
+ok(needsUpdate('0.1.9', '0.1.10'), 'обновление сравнивает числа');
+ok(!needsUpdate('0.2.0', '0.1.9') && !needsUpdate('1.0.0', '1.0.0'), 'не откатываем и не обновляем ту же версию');
+ok(!needsUpdate('dev', '1.0.0'), 'неизвестную версию оставляем как есть');
+
 if (failed) { console.error(`\nпровалено: ${failed}`); Deno.exit(1); }
 console.log('\nвсё хорошо');

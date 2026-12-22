@@ -164,9 +164,67 @@ $('#artists').addEventListener('click', (e) => {
   openArtist((state.found || []).find((a) => String(a.id) === b.dataset.artist));
 });
 
+// В выборе могут быть релизы разных исполнителей, в том числе с отмеченными треками.
+const basket = new Map();
+let sending = false;
+function updateBasket() {
+  $('#batch').hidden = !basket.size && !sending;
+  $('#batch-send').disabled = $('#batch-clear').disabled = sending;
+  if (!sending) $('#batch-send').textContent = 'Скачать · ' + basket.size + ' ' +
+    UI.plural(basket.size, 'релиз', 'релиза', 'релизов');
+  document.querySelectorAll('[data-mark]').forEach((el) => {
+    const key = el.dataset.mark;
+    el.checked = basket.has(key);
+    el.disabled = sending;
+    el.closest('.release').classList.toggle('marked', el.checked);
+    el.nextElementSibling.textContent = basket.get(key)?.selection?.length || '';
+  });
+  $('#mark-all').disabled = $('#mark-new').disabled = sending;
+}
+$('#albums').addEventListener('change', (e) => {
+  const id = e.target.dataset.mark;
+  if (!id) return;
+  if (e.target.checked) basket.set(id, { album_id: id });
+  else basket.delete(id);
+  updateBasket();
+});
+function markAlbums(onlyNew) {
+  for (const al of state.albums || []) {
+    const id = String(al.id);
+    if (!basket.has(id) && !(onlyNew && state.owned.has(id))) basket.set(id, { album_id: id });
+  }
+  updateBasket();
+}
+$('#mark-all').onclick = () => markAlbums(false);
+$('#mark-new').onclick = () => markAlbums(true);
+$('#batch-clear').onclick = () => { basket.clear(); updateBasket(); };
+$('#batch-send').onclick = async () => {
+  if (sending || !basket.size) return;
+  const jobs = [...basket.values()];
+  sending = true;
+  updateBasket();
+  let success = 0, error = '';
+  for (const [i, body] of jobs.entries()) {
+    $('#batch-send').textContent = 'В очередь · ' + (i + 1) + ' / ' + jobs.length;
+    try {
+      await api('/api/enqueue', { method: 'POST', body: JSON.stringify(body) });
+      basket.delete(body.album_id);
+      success++;
+    } catch (err) {
+      error = err.message;
+      if (err instanceof TypeError || !navigator.onLine) break;
+    }
+  }
+  sending = false;
+  updateBasket();
+  toast(`В очереди: ${success} из ${jobs.length}` + (error ? '. Остальные оставлены в выборе. ' + error : ''), !!error);
+  refresh();
+};
+
 async function openArtist(a) {
   if (!a) return;
   state.artist = a;
+  state.albums = [];
   $('#search-empty').hidden = true;
   $('#artist-head').hidden = false;
   $('#artist-name').textContent = a.name;
@@ -176,9 +234,12 @@ async function openArtist(a) {
 
   let data;
   try { data = await api(`/api/artist/${a.id}/albums`); }
-  catch (err) { grid.innerHTML = ''; return toast('Альбомы не загрузились: ' + err.message, true); }
+  catch (err) { if (state.artist !== a) return; grid.innerHTML = ''; return toast('Альбомы не загрузились: ' + err.message, true); }
 
-  const owned = new Set(data.owned || []);
+  if (state.artist !== a) return;
+  const known = new Set(data.owned || []);
+  const owned = new Set(data.albums.map((x) => String(x.id)).filter((id) => known.has(id)));
+  state.owned = owned;
   const prog = data.progress || {};
   state.albums = data.albums;
   $('#artist-sub').textContent =
@@ -187,6 +248,7 @@ async function openArtist(a) {
   grid.innerHTML = data.albums.length
     ? data.albums.map((al) => UI.albumCard(al, owned.has(String(al.id)), prog[String(al.id)])).join('')
     : '<p class="empty">У этого исполнителя нет альбомов в Deezer.</p>';
+  updateBasket();
 }
 
 $('#albums').addEventListener('click', (e) => {
@@ -200,6 +262,7 @@ $('#sheet').addEventListener('click', (e) => { if (e.target.dataset.close !== un
 function openSheet(html, kind) {
   $('#sheet-content').innerHTML = html;
   $('#sheet').hidden = false;
+  $('.sheet-body').scrollTop = 0;
   state.sheet = kind;
   notifyNav();
 }
@@ -211,10 +274,12 @@ function closeSheet() {
 }
 
 async function openAlbum(albumId) {
+  state.preview = albumId;
   openSheet('<p class="empty" style="margin:40px auto">Смотрю треклист…</p>', 'album');
   let al;
   try { al = await api('/api/album/' + albumId + '?plan=1'); }
   catch (err) { closeSheet(); return toast('Треклист не открылся: ' + err.message, true); }
+  if (state.sheet !== 'album' || state.preview !== albumId) return;
   const grid = state.albums || [];
   const found = grid.find((x) => String(x.id) === String(albumId));
   if (found) al.cover_big = found.cover_big;
@@ -222,23 +287,68 @@ async function openAlbum(albumId) {
 }
 
 async function openLink(url) {
+  state.preview = url;
   openSheet('<p class="empty" style="margin:40px auto">Разбираю ссылку…</p>', 'album');
   let d;
   try { d = await api('/api/resolve', { method: 'POST', body: JSON.stringify({ url }) }); }
   catch (err) { closeSheet(); return toast('Ссылка не открылась: ' + err.message, true); }
+  if (state.sheet !== 'album' || state.preview !== url) return;
   showSheetFor(d, { token: d.token });
 }
 
 function showSheetFor(d, base) {
   openSheet(UI.albumSheet(d), 'album');
-  const go = (extra, text) => async (e) => {
-    e.target.disabled = true;
-    e.target.textContent = 'Отправляю…';
-    await enqueue({ ...base, ...extra }, text);
+  const id = d.id && String(d.id);
+  const previous = basket.get(id)?.selection;
+  const boxes = [...document.querySelectorAll('[data-pick]')];
+  const saved = new Set(previous);
+  const selected = () => boxes.filter((b) => b.checked).map((b) => d.track_keys[b.dataset.pick]);
+  const save = $('#pick-save');
+  const quiet = $('#dl-quiet');
+  const dl = $('#dl');
+  let busy = false;
+  function sync() {
+    const n = selected().length;
+    dl.textContent = busy ? 'Отправляю…' : 'Скачать ' + UI.tracks(n);
+    dl.disabled = !n || busy;
+    if (quiet) quiet.disabled = dl.disabled;
+    if (save) {
+      save.disabled = busy || sending || (!n && !basket.has(id));
+      save.textContent = !n && basket.has(id) ? 'Убрать из выбора' : basket.has(id) ? 'Обновить выбор' : 'В общий выбор';
+    }
+  }
+  boxes.forEach((b, i) => {
+    if (previous) b.checked = saved.has(d.track_keys[i]);
+    b.onchange = sync;
+  });
+  const pick = (fn) => () => { boxes.forEach((b, i) => { b.checked = fn(i); }); sync(); };
+  $('#pick-all').onclick = pick(() => true);
+  $('#pick-none').onclick = pick(() => false);
+  $('#pick-new').onclick = pick((i) => d.plan.tracks[i].state === 'keep');
+  if (save) save.onclick = () => {
+    if (sending) return toast('Дождись отправки общего выбора');
+    const selection = selected();
+    if (selection.length) basket.set(id, { album_id: id, selection });
+    else basket.delete(id);
+    updateBasket();
     closeSheet();
   };
-  $('#dl').onclick = go({}, `${d.artist} — ${d.title} в очереди`);
-  $('#dl-again').onclick = go({ ignore_dupes: true }, `${d.title}: качаю всё заново`);
+  const go = (extra) => async () => {
+    if (busy) return;
+    if (sending && basket.has(id)) return toast('Дождись отправки общего выбора');
+    busy = true;
+    sync();
+    const ok = await enqueue({ ...base, ...extra, selection: selected() }, d.title + ' в очереди');
+    busy = false;
+    if (ok) {
+      basket.delete(id);
+      updateBasket();
+      if (dl.isConnected) closeSheet();
+    } else if (dl.isConnected) sync();
+  };
+  dl.onclick = go({});
+  if (quiet) quiet.onclick = go({ notify: false });
+  sync();
 }
 
 async function enqueue(body, okText) {
@@ -247,6 +357,7 @@ async function enqueue(body, okText) {
     await api('/api/enqueue', { method: 'POST', body: JSON.stringify(body) });
     toast(okText);
     refresh();
+    return true;
   } catch (err) {
     toast('Не встало в очередь: ' + err.message, true);
   }
@@ -421,7 +532,7 @@ $('#library').addEventListener('click', async (e) => {
   if (retry) retry.onclick = async () => {
     retry.disabled = true;
     retry.textContent = 'Отправляю…';
-    await enqueue({ album_id: retry.dataset.album }, `${j.album_name}: повторяю`);
+    await enqueue({ album_id: retry.dataset.album, retry_id: j.id }, `${j.album_name}: повторяю`);
     closeSheet();
   };
 });

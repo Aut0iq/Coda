@@ -1,3 +1,13 @@
+## Coda 0.1.3
+
+- Отмечайте треки внутри альбома и собирайте общий список из нескольких релизов. При повторе загрузки Coda помнит, какие треки вы исключили.
+- Coda загружает все страницы альбомов и треков, доступные через Deezer. Разные издания с одинаковым названием остаются в списке.
+- При открытии сервера приложение запрашивает обновление API до своей версии. Сервер дождётся свободной очереди. **Для перехода с 0.1.2 и более ранних версий** один раз выберите «Меню» → «Обновить сервер» и подключитесь по SSH. Автообновление работает с systemd и официальным образом Coda.
+
+- Pick individual tracks and queue multiple releases together. Retries remember your selection.
+- Coda loads every album and track page available from Deezer and keeps distinct editions with matching titles.
+- Opening a server requests the matching API version. The server waits for an idle queue. **Servers on 0.1.2 or earlier** need one manual SSH update through the menu. Automatic updates require systemd and the official Coda image.
+
 ## Which file to download · Какой файл скачать
 
 | File · Файл | For · Для кого |

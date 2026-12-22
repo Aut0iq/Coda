@@ -85,14 +85,33 @@ async def search_catalog(query: str, limit: int = 12) -> tuple[list[dict], list[
     return tracks.get("data", []), albums.get("data", [])
 
 
+async def dz_pages(path: str) -> list[dict]:
+    """Deezer может вернуть меньше запрошенного лимита. Смещение считаем по ответу."""
+    items = []
+    previous = None
+    while True:
+        page = await dz_get(path, {"index": len(items), "limit": 100})
+        rows = page.get("data") or []
+        total = int(page.get("total") or 0)
+        if not rows:
+            if len(items) < total:
+                raise RuntimeError(f"Deezer вернул только {len(items)} из {total}. Попробуй ещё раз.")
+            return items
+        if rows == previous:
+            raise RuntimeError("Deezer повторил страницу каталога. Попробуй ещё раз.")
+        previous = rows
+        items.extend(rows)
+        if not page.get("next") and len(items) >= total:
+            return items
+
+
 async def get_albums(artist_id: str) -> list[dict]:
-    """Альбомы артиста: альбомы -> EP -> синглы, без дублей по названию."""
+    """Альбомы артиста: альбомы -> EP -> синглы, разные издания сохраняем."""
     cached = _albums_cache.get(artist_id)
     if cached and time.time() - cached[0] < CACHE_TTL:
         return cached[1]
 
-    data = await dz_get(f"/artist/{artist_id}/albums", {"limit": 200})
-    items = data.get("data", [])
+    items = await dz_pages(f"/artist/{artist_id}/albums")
 
     seen: set[str] = set()
     out: list[dict] = []
@@ -110,7 +129,7 @@ async def get_albums(artist_id: str) -> list[dict]:
         )
 
     for a in sorted(items, key=rank):
-        key = a["title"].strip().lower()
+        key = str(a["id"])
         if key in seen:
             continue
         seen.add(key)
@@ -136,6 +155,7 @@ def _item(t: dict, alb: dict, total: int, discs: int) -> dict:
     album_artist = alb.get("artist", {}).get("name") or t.get("artist", {}).get("name", "Unknown")
     genres = [g["name"] for g in (alb.get("genres", {}) or {}).get("data", [])]
     return {
+        "track_id": str(t.get("id") or ""),
         "title": t.get("title") or "Unknown",
         "artist": t.get("artist", {}).get("name") or album_artist,
         "album": alb.get("title") or "Unknown",
@@ -155,7 +175,7 @@ def _item(t: dict, alb: dict, total: int, discs: int) -> dict:
 
 async def album_info(album_id: str) -> tuple[dict, list[dict]]:
     alb = await dz_get(f"/album/{album_id}")
-    tracks = (await dz_get(f"/album/{album_id}/tracks", {"limit": 500})).get("data", [])
+    tracks = await dz_pages(f"/album/{album_id}/tracks")
     for i, t in enumerate(tracks, start=1):
         t.setdefault("track_position", i)
     discs = max((int(t.get("disk_number") or 1) for t in tracks), default=1)

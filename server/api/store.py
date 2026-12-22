@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+
+from selection import scope, subset
 from pathlib import Path
 
 log = logging.getLogger("hub.store")
@@ -144,27 +146,27 @@ class Store:
         return False
 
     def has_album(self, album_id: str) -> bool:
-        if self.active and self.active.get("album_id") == album_id:
+        if self.active and not subset(self.active) and self.active.get("album_id") == album_id:
             return True
-        if any(j.get("album_id") == album_id for j in self.pending):
+        if any(j.get("album_id") == album_id and not subset(j) for j in self.pending):
             return True
         return any(
-            h.get("album_id") == album_id and h.get("status") == "done"
+            h.get("album_id") == album_id and not subset(h) and h.get("status") == "done"
             for h in self.history
         )
 
     def fixed_ids(self) -> set[str]:
         """Записи с ошибкой или частичные, которые потом исправлены: альбом
         перекачан позже, и последняя запись по нему — «done»."""
-        last: dict[str, dict] = {}
+        last: dict[tuple, dict] = {}
         for h in self.history:
             if h.get("album_id"):
-                last[str(h["album_id"])] = h
+                last[scope(h)] = h
         out: set[str] = set()
         for h in self.history:
             aid = h.get("album_id")
             if aid and h.get("status") in ("error", "partial"):
-                newest = last.get(str(aid))
+                newest = last.get(scope(h))
                 if newest is not h and newest.get("status") == "done":
                     out.add(h.get("id"))
         return out
@@ -185,12 +187,12 @@ class Store:
             {
                 str(h["album_id"])
                 for h in self.history
-                if h.get("album_id") and h.get("status") in ("done", "partial")
+                if h.get("album_id") and not subset(h) and h.get("status") in ("done", "partial")
             }
-            | {str(j["album_id"]) for j in self.pending if j.get("album_id")}
+            | {str(j["album_id"]) for j in self.pending if j.get("album_id") and not subset(j)}
             | (
                 {str(self.active["album_id"])}
-                if self.active and self.active.get("album_id")
+                if self.active and self.active.get("album_id") and not subset(self.active)
                 else set()
             )
         )
@@ -202,7 +204,7 @@ class Store:
             aid = h.get("album_id")
             if aid:
                 out[str(aid)] = {"done": h.get("done", 0), "total": h.get("total", 0),
-                                 "raw": h.get("total_raw") or h.get("total", 0),
+                                 "raw": h.get("album_size") or h.get("total_raw") or h.get("total", 0),
                                  "status": h.get("status", "")}
         return out
 
@@ -239,7 +241,7 @@ def _hist(job: dict) -> dict:
     """Запись истории для списка: без треклистов и чатов, длинные списки — счётчиками.
     Старые записи (до 21 сентября) тащили в каждом ответе полный треклист."""
     out = {k: v for k, v in job.items()
-           if k not in _HEAVY + ("chat_id", "user_id", "now", "skipped_dupes",
+           if k not in _HEAVY + ("selection", "chat_id", "user_id", "now", "skipped_dupes",
                                  "skipped_live", "failed_tracks", "not_found", "via")}
     out["n_dupes"] = len(job.get("skipped_dupes") or [])
     out["n_live"] = len(job.get("skipped_live") or [])

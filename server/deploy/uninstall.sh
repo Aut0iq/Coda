@@ -5,6 +5,12 @@ HUB_DIR=${HUB_DIR:-/opt/music-hub}
 PURGE=0
 [ "${1:-}" = "--purge" ] && PURGE=1
 [ "$(id -u)" = 0 ] || { echo "::error NOT_ROOT Нужен root"; exit 1; }
+if [ -f /etc/systemd/system/coda-update.service ] && grep -Fxq "WorkingDirectory=$HUB_DIR" /etc/systemd/system/coda-update.service; then
+  systemctl disable --now coda-update.timer
+  systemctl stop coda-update.service
+  rm -f /etc/systemd/system/coda-update.{service,timer}
+  systemctl daemon-reload
+fi
 if [ -f "$HUB_DIR/docker-compose.yml" ]; then
   (cd "$HUB_DIR" && docker compose down $([ $PURGE = 1 ] && echo --volumes) --remove-orphans) || true
 fi

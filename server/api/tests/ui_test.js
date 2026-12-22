@@ -105,5 +105,13 @@ ok(UI.depsSection({ enabled: true, package: 'yt-dlp', running: '1', installed: '
 ok(UI.netSection({ running: true, result: null }).includes('disabled'), 'идёт проверка — кнопка заблокирована');
 ok(UI.netSection(null).includes('ещё не выполнялась'), 'нет данных о сети');
 
+const picks = UI.albumSheet({ id: '1', total: 3, discs: [1, 1, 2], plan: { tracks: [
+  { title: '<name>', state: 'keep', nn: 1 }, { title: 'b', state: 'dupe', nn: 2 },
+  { title: 'c', state: 'live', nn: 1 }] } });
+ok((picks.match(/data-pick=/g) || []).length === 3 && picks.includes('2.1'), 'видны все треки и номера дисков');
+ok((picks.match(/ checked/g) || []).length === 1 && picks.includes('&lt;name&gt;'), 'фильтры задают начальный выбор');
+ok(picks.includes('pick-save') && picks.includes('pick-none'), 'выбор нескольких релизов');
+ok(UI.albumCard({id: 42, title: 'A'}, false, {done: 2, total: 2, raw: 5}).includes('2 из 5'), 'часть релиза не помечается как полный');
+
 if (failed) { console.error(`\nпровалено: ${failed}`); Deno.exit(1); }
 console.log('\nвсё хорошо');

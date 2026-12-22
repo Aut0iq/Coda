@@ -217,7 +217,7 @@ else
   mkdir -p "$MUSIC_HOST" "$HUB_DIR/data/navidrome" "$HUB_DIR/data/hub"
   cp "$SRC/docker-compose.yml" "$SRC/Caddyfile" "$HUB_DIR/"
 fi
-for f in install.sh uninstall.sh preflight.sh VERSION; do [ -f "$SRC/$f" ] && cp "$SRC/$f" "$HUB_DIR/" || true; done
+for f in install.sh uninstall.sh preflight.sh auto-update.sh VERSION; do [ -f "$SRC/$f" ] && cp "$SRC/$f" "$HUB_DIR/" || true; done
 rm -rf "$HUB_DIR/api"; cp -r "$SRC/api" "$HUB_DIR/api"       # исходники — на случай сборки образа на месте
 if [ "$FIRST_RUN" = 1 ]; then
   chown -R 1000:1000 "$HUB_DIR/data"
@@ -232,6 +232,18 @@ if [ "$MODE" = local ] && [ "$MUSIC_HOST" != "$HUB_DIR/data/music" ]; then
   fi
 fi
 
+# Фиксируем версию образа из приложения. Если тега пока нет, compose соберёт пакет из APK.
+case "$(get_env HUB_API_IMAGE)" in
+  ""|ghcr.io/aut0iq/music-hub-api:*)
+    set_env HUB_API_IMAGE "ghcr.io/aut0iq/music-hub-api:$HUB_VERSION"
+    set_env CODA_UPDATES 0
+    if bash "$HUB_DIR/auto-update.sh" --enable; then
+      set_env CODA_UPDATES 1
+    else
+      warn AUTO_UPDATE "Нет таймера systemd. Сервер можно обновить из меню по SSH"
+    fi ;;
+  *) set_env CODA_UPDATES 0 ;;  # пользовательский образ
+esac
 set_env HUB_MODE "$MODE"
 set_env HUB_MUSIC_DIR "$MUSIC_HOST"
 set_env HUB_TOKEN "$HUB_TOKEN"

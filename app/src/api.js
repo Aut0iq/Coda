@@ -27,3 +27,21 @@ export async function hubInfo(api, token) {
   if (!r.ok) throw new Error(`Сервер ответил ${r.status}`);
   return r.json();
 }
+
+export function needsUpdate(current, target) {
+  const valid = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
+  if (!valid(current) || !valid(target)) return false;
+  const a = current.split('.').map(Number), b = target.split('.').map(Number);
+  const i = a.findIndex((part, index) => part !== b[index]);
+  return i >= 0 && b[i] > a[i];
+}
+
+export async function scheduleUpdate(api, token, version) {
+  const r = await withTimeout(`${api}/api/update`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version }),
+  });
+  if (!r.ok) throw new Error('Не удалось запланировать обновление');
+  return r.json();
+}

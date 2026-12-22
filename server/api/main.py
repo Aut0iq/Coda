@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import signal
 import time
@@ -26,7 +27,7 @@ from pathlib import Path
 import httpx
 from aiohttp import web
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 API_LEVEL = 1                   # растёт, когда API ломает совместимость с приложением
 
 DATA_DIR = Path(os.environ.get("HUB_DATA", "/data"))
@@ -62,6 +63,7 @@ import library  # noqa: E402
 import netcheck  # noqa: E402
 import playlists  # noqa: E402
 import sources  # noqa: E402
+from selection import retry_selection, scope, select_tracks, track_keys
 from sources import get_album_job, get_albums, search_artists  # noqa: E402
 from store import Store, _light  # noqa: E402
 
@@ -85,7 +87,7 @@ def _sweep(cache: dict, ttl: int) -> None:
 
 
 def _item_key(it: dict) -> str:
-    return f"{it.get('nn') or 0}|{it.get('title') or it.get('video_id', '')}"
+    return it.get("selection_key") or f"{it.get('nn') or 0}|{it.get('title') or it.get('video_id', '')}"
 
 
 # ================================== состояние ==================================
@@ -110,6 +112,12 @@ class Hub:
         self.plan_cache: dict[str, tuple[float, dict]] = {}
         self.resolved: dict[str, tuple[float, dict]] = {}
         self.started = time.time()
+        self.update_file = data_dir / "requested-version"
+        self.update_target = ""
+        if self.update_file.is_file():
+            requested = self.update_file.read_text().strip()
+            if newer(requested, VERSION):
+                self.update_target = requested
         self.tasks: list[asyncio.Task] = []
         # папка для недокачанных файлов: внутри библиотеки (одна ФС → атомарный rename),
         # но с точки в имени и .ndignore, чтобы Navidrome её не сканировал
@@ -212,7 +220,11 @@ class Hub:
         done_before = set(job.get("done_keys") or [])
         if done_before:
             job["items"] = [i for i in job["items"] if _item_key(i) not in done_before]
-        items, dupes, lives = await library.filter_items(job)
+        if job.get("selection"):
+            # При ручном выборе пользователь может включить и дубли, и live.
+            items, dupes, lives = job["items"], [], []
+        else:
+            items, dupes, lives = await library.filter_items(job)
         job["items"] = items
         job["skipped_dupes"] = (job.get("skipped_dupes") or []) + dupes
         job["skipped_live"] = (job.get("skipped_live") or []) + lives
@@ -262,6 +274,7 @@ class Hub:
                     elif why.endswith("(18+)") or why.endswith("(cookies)"):
                         job.setdefault("via", {}).setdefault("cookies", []).append(label)
                     library.remember(it)
+                    self.plan_cache.clear()
                 else:
                     job["failed"] += 1
                     job["failed_tracks"].append(f"{it.get('nn') or '·'}. {it.get('title') or label} — {why}")
@@ -396,6 +409,8 @@ class Hub:
         """Что будет с каждым треком: скачаем, уже есть или live. Если Navidrome
         молчит — отдаём «план неизвестен», карточка всё равно должна открыться."""
         _sweep(self.plan_cache, PLAN_TTL)
+        if cache_key:
+            cache_key += ":" + ",".join(track_keys(job["items"]))
         if cache_key and (hit := self.plan_cache.get(cache_key)):
             return hit[1]
         items = job.get("items") or []
@@ -434,6 +449,8 @@ class Hub:
             "year": job.get("year", ""),
             "cover": job.get("cover", ""),
             "total": job.get("total_raw") or job["total"],
+            "track_keys": track_keys(job["items"]),
+            "discs": [i.get("disc", 1) for i in job["items"]],
             "tracks": job.get("track_titles") or [i.get("title", "") for i in job.get("items", [])],
             "owned": self.store.has_album(str(job.get("album_id"))) if job.get("album_id") else False,
         }
@@ -483,12 +500,36 @@ async def body_json(request: web.Request) -> dict:
 
 
 # ================================== обработчики ==================================
+def newer(target, current):
+    pattern = r"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}"
+    return (isinstance(target, str) and bool(re.fullmatch(pattern, target))
+            and tuple(map(int, target.split("."))) > tuple(map(int, current.split("."))))
+
+
+async def api_update(request: web.Request) -> web.Response:
+    h = hub_of(request)
+    if os.getenv("CODA_UPDATES") != "1":
+        return bad("Нужно один раз обновить сервер через SSH", 409)
+    target = (await body_json(request)).get("version")
+    if not newer(target, VERSION):
+        return bad("Нужна более новая версия Coda")
+    if newer(target, h.update_target or VERSION):
+        tmp = h.update_file.with_suffix(".tmp")
+        tmp.write_text(target)
+        tmp.replace(h.update_file)
+        h.update_target = target
+    return web.json_response({"target": h.update_target}, status=202)
+
+
 async def api_info(request: web.Request) -> web.Response:
     """Проверка связи и токена: приложение зовёт это первым делом."""
     h = hub_of(request)
     return web.json_response({
         "name": "music-hub", "version": VERSION, "api": API_LEVEL,
         "uptime": int(time.time() - h.started),
+        "auto_update": os.getenv("CODA_UPDATES") == "1",
+        "update_ready": h.update_target if os.getenv("CODA_UPDATES") == "1"
+                        and not (h.store.active or h.store.pending or h.store.busy) else "",
         "navidrome": h.navidrome_ready,
         "role": h.role,
         "ytdlp": h.deps.running,                       # local — Navidrome здесь же; remote — музыка уходит на другой сервер
@@ -667,6 +708,19 @@ async def api_enqueue(request: web.Request) -> web.Response:
             return bad("нужен album_id, track_id, url или token")
     except Exception as exc:
         return bad(str(exc), 502)
+    if body.get("retry_id"):
+        previous = h.store.find(str(body["retry_id"]))
+        if not previous or not album_id or str(previous.get("album_id")) != str(album_id):
+            return web.json_response({"error": "Задача не найдена"}, status=400)
+        try:
+            retry_selection(job, previous)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+    elif "selection" in body:
+        try:
+            select_tracks(job, body["selection"])
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
     if body.get("ignore_dupes"):
         job["ignore_dupes"] = True
     pos = h.enqueue(job)
@@ -725,17 +779,20 @@ async def api_retry_failed(request: web.Request) -> web.Response:
         if not aid:
             no_album += 1                    # трек или плейлист: повторить нечем
             continue
-        if str(aid) in seen or str(aid) in busy:
+        if scope(rec) in seen or str(aid) in busy:
             continue
-        seen.add(str(aid))
-        targets.append(str(aid))
+        seen.add(scope(rec))
+        targets.append(rec)
 
     sem = asyncio.Semaphore(4)
 
-    async def build(aid: str) -> dict | None:
+    async def build(record: dict) -> dict | None:
+        aid = str(record["album_id"])
         async with sem:
             try:
-                return await get_album_job(aid)
+                job = await get_album_job(aid)
+                retry_selection(job, record)
+                return job
             except Exception as exc:
                 log.warning("повтор альбома %s не собрался: %s", aid, exc)
                 return None
@@ -897,6 +954,7 @@ def build_app(hub: Hub, token: str) -> web.Application:
     app[BG_KEY] = set()
     app.add_routes([
         web.get("/api/info", api_info),
+        web.post("/api/update", api_update),
         web.get("/api/search", api_search),
         web.get("/api/find", api_find),
         web.get("/api/artist/{artist_id}/albums", api_albums),

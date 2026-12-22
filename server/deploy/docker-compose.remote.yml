@@ -14,6 +14,7 @@ services:
     user: "1000:1000"
     environment:
       HUB_TOKEN: ${HUB_TOKEN}
+      CODA_UPDATES: "${CODA_UPDATES:-0}"
       WEB_HOST: 0.0.0.0
       WEB_PORT: "8081"
       TZ: ${TZ:-UTC}

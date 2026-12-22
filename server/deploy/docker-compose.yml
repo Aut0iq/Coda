@@ -13,6 +13,7 @@ services:
     user: "1000:1000"
     environment:
       HUB_TOKEN: ${HUB_TOKEN}
+      CODA_UPDATES: "${CODA_UPDATES:-0}"
       ND_URL: http://navidrome:4533
       ND_USER: ${ND_USER}
       ND_PASS: ${ND_PASS}
